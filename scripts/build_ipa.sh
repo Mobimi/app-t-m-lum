@@ -12,7 +12,6 @@ xcodebuild \
   -configuration Release \
   -sdk iphoneos \
   -arch arm64e \
-  -destination 'generic/platform=iOS' \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY="" \
