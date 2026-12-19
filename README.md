@@ -1,140 +1,103 @@
-<div align="center">
-  <br>
-  <a href="https://discord.gg/gw8PcRF3Jr"><img src="https://github.com/rooootdev/lara/blob/main/lara.png?raw=true" alt="JESSI Logo" width="200"></a>
-  <br>
-  <h1>LARA</h1>
+# MemoryLab
 
-  <p>A customization toolbox that utilizes DarkSword. iOS 17.0 - iOS 18.7.1 & iOS 26.0.x, excluding M5 and A19.</p>
-  <p>iOS 16.7.2 has been tested on A12 (iPhone XS Max). Other iOS 16.x versions may also work, but have not been tested yet.</p>
-  <p>star this repo please :P</p>
-</div>
+**Lara fork cho iPhone 12 Pro Max (A14) — iOS 18.4.1 — tập trung vào jetsam / memory limit.**
 
-<p align="center">
-  <a href="https://discord.gg/gw8PcRF3Jr">
-    <img src="https://img.shields.io/badge/Discord-Join%20Server-7289DA.svg" alt="Discord">
-  </a>
-  <a href="https://github.com/rooootdev/lara/stargazers">
-    <img src="https://img.shields.io/github/stars/rooootdev/lara?style=social" alt="GitHub stars">
-  </a>
-  <a href="https://github.com/rooootdev/lara/issues">
-    <img src="https://img.shields.io/github/issues/rooootdev/lara" alt="GitHub issues">
-  </a>
-  <a href="https://github.com/rooootdev/lara/releases">
-    <img src="https://img.shields.io/github/v/release/rooootdev/lara" alt="Release">
-  </a>
-  <a href="https://github.com/rooootdev/lara/actions">
-    <img src="https://img.shields.io/github/actions/workflow/status/rooootdev/lara/build.yml?branch=main&style=flat&logo=github" alt="GitHub Actions">
-  </a>
-</p>
+MemoryLab là một app sideload dùng kernel read/write của DarkSword (không phải jailbreak). Ngoài các tính năng của Lara, bản này thêm tab **Memory** để tăng/hạ jetsam limit, đổi jetsam priority và dò app swap nếu kernel hỗ trợ.
 
-<p align="center">
-  <a href="#support">support</a> •
-  <a href="#features">features</a> •
-  <a href="#known-issues">known issues</a> •
-  <a href="#tips">tips</a> •
-  <a href="#credits">credits</a>
-</p>
+> Đã build thành công bằng GitHub Actions. **Chưa được test trên thiết bị thật** trong quá trình làm repo này; hãy đọc phần Rủi ro trước khi cài.
 
-## Support
-| iOS Version | Support Status |
-| - | - |
-| iOS 16.x |  Possible ¹ |
-| iOS 16.7.2 |  Tested, needs more testing |
-| iOS 17.0 - iOS 18.7.1 | Supported |
-| iOS 18.7.2+ | Not Supported |
-| iOS 26.0 - iOS 26.0.1 | Supported |
-| iOS 26.1+ | Not Supported |
+## Thiết bị mục tiêu
 
-¹ While *technically* affected by the exploit lara abuses, offsets havent been found for these versions and lara therefore doesnt support them.
+| Mục | Giá trị |
+|---|---|
+| Device | iPhone 12 Pro Max (`iPhone13,4`) |
+| Chip | A14 |
+| iOS | 18.4.1 (`22E252`) |
+| Exploit | DarkSword / CVE-2025-43520, kernel R/W |
+| Jailbreak | Không |
+| TrollStore | Không hỗ trợ 18.4.1 |
 
-Important Notes:
-- This tool does **not** work on M5 or A19 (Pro) devices regardless of iOS version because of MIE.
-- YMMV on M-series CPUs. If you are on an M-series device, try going to lara settings, selecting `Modify Offsets`, and setting `t1sz_boot` to `0x11`.
-- Issues involving lara not working on either unsupported or *technically* supported versions will be closed immediately.
+## Có gì trong bản này
 
-## Releases
-<p align="center">
-  <h3>Latest Stable</h3>
-  <a href="https://celloserenity.github.io/altdirect/?url=https://raw.githubusercontent.com/rooootdev/lara/refs/heads/main/source.json" target="_blank">
-    <img src="https://github.com/CelloSerenity/altdirect/blob/main/assets/png/AltSource_Blue.png?raw=true" alt="Add AltSource" width="200">
-  </a>
-  <a href="https://github.com/rooootdev/lara/releases/download/0.2/lara_v0.2.ipa" target="_blank">
-    <img src="https://github.com/CelloSerenity/altdirect/blob/main/assets/png/Download_White.png?raw=true" alt="Download .ipa" width="200">
-  </a>
+- Source Lara hiện tại (bản 0.2-era, commit `879e3fa`): DarkSword K/R, VFS, sandbox escape, tweaks, file manager, RemoteCall.
+- Tab **Memory** mới:
+  - liệt kê app user đang chạy (uid 501);
+  - đặt jetsam memory limit (fatal, active + inactive) cho app được chọn, hoặc trả về mặc định;
+  - đổi jetsam priority (100 / 140 / 150 / 160);
+  - đọc limit hiện tại của app;
+  - dò `kern.memorystatus_swap_all_apps`; chỉ hiện nút “mark swappable” khi kernel thực sự bật app swap.
+- `memctl.c`: lớp C gọi `memorystatus_control` sau khi tạm thời cấp uid 0 **trong kernel memory** cho tiến trình app.
 
-  <h3>Latest Nightly</h3>
-  <a href="https://celloserenity.github.io/altdirect/?url=https://raw.githubusercontent.com/rooootdev/lara/refs/heads/main/source_nightly.json" target="_blank">
-    <img src="https://github.com/CelloSerenity/altdirect/blob/main/assets/png/AltSource_Blue.png?raw=true" alt="Add AltSource" width="200">
-  </a>
-  <a href="https://github.com/rooootdev/lara/releases/download/nightly/lara.ipa" target="_blank">
-    <img src="https://github.com/CelloSerenity/altdirect/blob/main/assets/png/Download_White.png?raw=true" alt="Download .ipa" width="200">
-  </a>
-</p>
+## Sự thật về “swap / RAM ảo” trên A14
 
-## Features
-### Implemented
-- Font Overwrite
-- Custom Overwrite
-- Card Overwrite
-- File Manager (Full Disk r/w)
-- MobileGestalt Editor
-- 3 App Bypass
-- DirtyZero 2
-- 5 App Dock
-- Status Bar Tweaks
-- Hide labels
-- Upside Down
-- Floating Dock (Broken)
-- Grid App Switcher
-- Performance HUD
-- JIT Enabler (only for apps with `get-task-allow`)
-- OTA Update Disabler
-- Screen Time Disabler 
-- App Decrypt
+Không có nút “thêm 4 GB RAM ảo” trong app này, vì nó sẽ là tính năng giả:
 
+- iOS **không** có swap cho game đang chạy foreground như Android. Không thể biến SSD thành RAM cho một game foreground.
+- iOS có **freezer**: từ lâu đã tự nén và ghi bộ nhớ của app đang bị treo nền ra swap file; cơ chế này do kernel quản lý, không phải thứ một IPA có thể bật/tắt an toàn để tăng RAM cho game.
+- iOS 18 có **app swap** (`kern.memorystatus_swap_all_apps`), thường chỉ bật trên iPad M1 trở lên. Trên iPhone A14 giá trị này nhiều khả năng là `0`; tab Memory sẽ probe runtime và báo đúng như vậy. Nếu máy báo `1`, app mới cho phép gọi `MARK_PROCESS_COALITION_SWAPPABLE`.
+- Thứ tab Memory làm được là cho game **ngưỡng jetsam cao hơn / ưu tiên cao hơn**, giúp giảm trường hợp bị kill vì vượt per-process limit. Nó **không tăng RAM vật lý**; dưới áp lực bộ nhớ toàn hệ thống iOS vẫn có thể kill game, và limit có thể bị RunningBoard ghi đè khi app đổi trạng thái.
 
-### Coming Soon
-- FTP Server
+## Không dùng TrollStore để “update”
 
-## Known Issues
-- wont work on M5, A19 and A19 Pro due to MTE
-- the kernel may panic when lara is closed from the app switcher.
-- dirtyzero does not work.
-- apps don't detect JIT enabled however they are enabled.
-- remotecall is super bugged and may not work properly.
+- TrollStore chính thức mới nhất là **2.1.1** (01/04/2026). README upstream ghi rõ hỗ trợ `14.0 beta 2 – 16.6.1`, `16.7 RC (20H18)`, `17.0`; `17.0.1+` sẽ không được hỗ trợ trừ khi có lỗi CoreTrust thứ ba.
+- Vì vậy **update TrollStore không giúp gì cho iOS 18.4.1**.
+- Có fork như `Skibidiboi2000/TrollStore-DarkSword` tự nhận cài IPA unsigned bằng DarkSword, nhưng chưa có bằng chứng độc lập cho A14/18.4.1 và có issue báo kẹt ở bước exploit; không nằm trong repo này.
 
-### Fixes
-**kernelcache download fix (manual fallback):**
+## Cài đặt
 
-1. Download the IPSW tool for your device [here](https://github.com/blacktop/ipsw/releases/tag/v3.1.671).
-2. Extract the archive.
-3. Open Terminal.
-4. Navigate to the extracted folder:
-   ```sh
-   cd /path/to/ipsw_3.1.671_something_something/
-   ```
-5. Extract the kernel:
-   ```sh
-   ./ipsw extract --kernel [drag your ipsw here]
-   ```
-6. Get the kernelcache file.
-7. Transfer the kernelcache to your iPhone.
-8. In the Files app:
-   - Go to "On My iPhone" > "lara"
-   - Place the kernelcache file there.
-9. Rename the file to `kernelcache` (without extension).
+1. Tải `MemoryLab.ipa` từ artifact `memorylab-ipa` của workflow gần nhất, hoặc từ bản Release `v0.3.0`.
+2. File IPA trong Release là **ad-hoc signed** (ldid), không có chứng chỉ Apple của bạn. Hãy ký lại bằng công cụ sideload bạn dùng (AltStore, SideStore, ESign, iLoader, Sideloadly…) với Apple ID / chứng chỉ của bạn.
+3. Cài lên iPhone 12 Pro Max chạy iOS 18.4.1. **Đừng cập nhật iOS** trước khi dùng: DarkSword được vá trong 18.7.2 / 26.1 (theo Apple), và 18.4.1 không còn được ký để hạ cấp.
+4. Không dùng TrollStore cho máy này — nó không chạy trên 18.4.1.
 
-## Tips
-- deleting and redownloading kernelcache is known to fix many issues. do this before asking me for support.
-- closing and reopening the app can fix font change issues.
-- respringing is needed to apply springboard changes such as font changes.
+App dùng bundle ID `com.mobimi.memorylab` nên không ghi đè bản Lara gốc.
 
-## Credits
-- opa334 for the kernel exploit poc, ChOma and XPF
-- AppInstaller iOS for help with offsets
-- AlfieCG for libgrabkernel2
-- 0xjohnny for the OTA Update blocker implementation 
-- Everyone who contributed! (Visible <a href="https://github.com/rooootdev/lara/graphs/contributors">Here</a>)
+## Cách dùng
 
-<br> 
-<div align="center">a beautiful kexploit ❤️</div>
+1. Mở tab đầu tiên → **Run Exploit** → chờ đến khi có dấu check.
+2. Nếu thiếu offsets → **Fetch Kernelcache**.
+3. Bấm **Initialize System** (hybrid: VFS + sandbox escape) → chờ cả hai bước xong.
+4. Sang tab **Memory**.
+5. Bấm **Arm memory control**. App tạm thời sửa uid/gid của chính nó thành 0 trong kernel memory; nếu sandbox vẫn chặn `memorystatus_control`, nó thử dùng MAC label của launchd. Không ghi gì xuống đĩa. Đóng app là thay đổi biến mất.
+6. Chọn game đang chạy (mở game trước rồi quay lại app).
+7. Kéo **limit** → **Apply memory limit**; hoặc **Reset to system default**.
+8. Chọn **Jetsam priority** → **Apply priority**. Khuyến nghị 140–150; 160 là band Home, rủi ro hơn.
+9. Nếu đổi trạng thái app làm limit bị ghi đè, chọn lại app và apply lại. Limit mất khi tiến trình game thoát/được respawn hoặc sau respring.
+
+### Tab Memory có an toàn không?
+
+- “Arm memory control” làm app hiện tại trở thành uid 0 **trong bộ nhớ** (và có thể mang MAC label của launchd nếu fallback). Đây là quyền rất mạnh, nhưng chỉ tồn tại trong tiến trình này cho đến khi app thoát/respring.
+- Nếu không muốn giữ quyền đó, bấm **Restore credentials**.
+- Đừng dùng limit thấp hơn nhu cầu của game (fatal limit có thể kill ngay khi vượt). Đừng đặt 160 cho app khác nếu không hiểu rõ hậu quả.
+
+## Build
+
+Push lên `main` sẽ chạy `.github/workflows/build.yml` trên `macos-26`, dùng Xcode mới nhất, build Release cho `arm64e`, ký ad-hoc bằng `ldid`, kiểm tra IPA và upload artifact `memorylab-ipa`. Sau đó job `release` tạo/cập nhật Release `v0.3.0`.
+
+Build local trên macOS:
+
+```bash
+brew install ldid
+chmod +x scripts/build_ipa.sh
+./scripts/build_ipa.sh
+# → build/MemoryLab.ipa
+```
+
+Cấu trúc chính:
+
+- `lara/kexploit/memctl.h`, `lara/kexploit/memctl.c` — lớp gọi `memorystatus_control` + arm/restore.
+- `lara/views/memory/MemoryView.swift` — tab Memory.
+- `.github/workflows/build.yml`, `scripts/build_ipa.sh` — build IPA + artifact/release.
+
+## Rủi ro
+
+- DarkSword là exploit thật, đã bị dùng trong các chiến dịch tấn công có chủ đích theo Google TAG; code khai thác công khai có thể gây **kernel panic, reboot, mất dữ liệu chưa lưu** hoặc làm máy không ổn định.
+- “Arm memory control” tạm thời cấp uid 0 / bỏ ràng buộc sandbox cho app. Chỉ dùng trên máy của bạn, đã backup, không chứa dữ liệu quan trọng.
+- Repo này không kèm chứng chỉ ký iOS; bạn tự ký IPA bằng tài khoản của mình.
+- Job CI chỉ chứng minh **build + cấu trúc IPA**; chưa có kiểm thử thực tế trên iPhone 12 Pro Max 18.4.1. Hãy coi tab Memory là bản thử nghiệm.
+
+## Credits & license
+
+- Fork từ [rooootdev/lara](https://github.com/rooootdev/lara) (commit `879e3fa`), AGPL-3.0. Xem [NOTICE.md](NOTICE.md) và [LICENSE](LICENSE).
+- DarkSword kernel exploit: [opa334/darksword-kexploit](https://github.com/opa334/darksword-kexploit), bản gốc [htimesnine/DarkSword-RCE](https://github.com/htimesnine/DarkSword-RCE).
+- Nghiên cứu nguồn và mốc phiên bản: [docs/RESEARCH.md](docs/RESEARCH.md).

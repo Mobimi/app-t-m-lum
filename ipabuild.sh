@@ -68,8 +68,8 @@ rm -rf Payload
 
 cd ..
 if [[ $* == *--debug* ]]; then
-mv "$WORKING_LOCATION/build/$APPLICATION_NAME.ipa" ./$APPLICATION_NAME.debug.ipa
+mv "$WORKING_LOCATION/build/$APPLICATION_NAME.ipa" ./MemoryLab.debug.ipa
 else
-mv "$WORKING_LOCATION/build/$APPLICATION_NAME.ipa" .
+mv "$WORKING_LOCATION/build/$APPLICATION_NAME.ipa" ./MemoryLab.ipa
 fi
 rm -rf "$WORKING_LOCATION/build/"

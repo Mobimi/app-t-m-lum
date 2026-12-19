@@ -14,43 +14,56 @@ jobs:
     runs-on: macos-26
 
     steps:
-      - name: checkout
+      - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: setup xcode
+      - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
 
-      - name: show xcode version
+      - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: install ldid
+      - name: Install ldid
         run: brew install ldid
 
-      - name: build
+      - name: Build IPA
         run: |
           chmod +x scripts/build_ipa.sh
           ./scripts/build_ipa.sh
 
-      - name: upload artifact (PR only)
-        if: github.event_name == 'pull_request'
+      - name: Verify IPA
+        run: |
+          set -euo pipefail
+          test -s build/MemoryLab.ipa
+          unzip -tq build/MemoryLab.ipa
+          rm -rf build/verify
+          unzip -q build/MemoryLab.ipa -d build/verify
+          APP=build/verify/Payload/lara.app
+          test -x "$APP/lara"
+          plutil -p "$APP/Info.plist" | grep -E 'CFBundleDisplayName|CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion'
+          file "$APP/lara"
+          ldid -e "$APP/lara" | head -5
+
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: lara-ipa
+          name: memorylab-ipa
           path: |
-            build/lara.ipa
+            build/MemoryLab.ipa
             build/xcodebuild.log
+          if-no-files-found: error
 
-      - name: upload release ipa
-        if: github.event_name != 'pull_request'
+      - name: Upload failure logs
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: release-ipa
-          path: build/lara.ipa
-
+          name: memorylab-failure-logs
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
 
   release:
     if: github.event_name != 'pull_request'
@@ -58,51 +71,24 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: download ipa
+      - name: Download IPA artifact
         uses: actions/download-artifact@v4
         with:
-          name: release-ipa
-          path: build/
+          name: memorylab-ipa
+          path: dist
 
-      - name: get last 12h commits
-        run: |
-          COMMITS=$(git log --since="12 hours ago" --pretty=format:"- %h %s (%an)")
-          if [ -z "$COMMITS" ]; then
-            COMMITS="no commits in the last 12 hours"
-          fi
-
-          echo "COMMITS<<EOF" >> $GITHUB_ENV
-          echo "$COMMITS" >> $GITHUB_ENV
-          echo "EOF" >> $GITHUB_ENV
-
-      - name: write release notes
-        run: |
-          cat <<EOF > release_notes.txt
-          lara nightly build
-          
-          Last 12 hours commits:
-          
-          ${COMMITS}
-          EOF
-
-      - name: update nightly release
+      - name: Publish / update v0.3.0 release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release view nightly >/dev/null 2>&1 || \
-          gh release create nightly \
-            --title "Nightly" \
-            --notes "initial nightly" \
-            --prerelease
-      
-          gh release edit nightly \
-            --title "Nightly" \
-            --notes-file release_notes.txt \
-            --prerelease
-      
-          gh release upload nightly build/lara.ipa --clobber
+          set -euo pipefail
+          TAG="v0.3.0"
+          test -s dist/MemoryLab.ipa
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/MemoryLab.ipa --clobber
+          else
+            gh release create "$TAG" dist/MemoryLab.ipa \
+              --title "MemoryLab v0.3.0" \
+              --notes "MemoryLab fork of Lara for iOS 17.0–18.7.1. Adds a Memory tab for Jetsam limit/priority backed by DarkSword kernel R/W. This is an ad-hoc-signed IPA: re-sign it with your own certificate before installing. CI has built the app but has not tested it on physical hardware."
+          fi

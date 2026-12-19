@@ -1,0 +1,91 @@
+# Research notes — 2026-12-19
+
+## Target
+
+- iPhone 12 Pro Max (`iPhone13,4`), A14, iOS 18.4.1 build `22E252`.
+- Goal: an IPA that behaves like a non-jailbroken customization tool, with
+  virtual-RAM/swap and jetsam modifications for games.
+
+## Kernel exploit / jailbreak
+
+- **DarkSword** is an iOS exploit chain (WebKit RCE → kernel → post-exploit)
+  targeting iOS 18.4–18.7. Apple patched the kernel issue as
+  **CVE-2025-43520** in iOS/iPadOS 18.7.2 and 26.1.
+  - Apple security notes: https://support.apple.com/en-us/125633
+  - Google TAG write-up: https://cloud.google.com/blog/topics/threat-intelligence/darksword-ios-exploit-chain
+  - Leaked WebKit chain: https://github.com/htimesnine/DarkSword-RCE
+  - Kernel exploit reimplementation: https://github.com/opa334/darksword-kexploit
+- **Lara** turns that kernel read/write primitive into a sideloadable toolbox.
+  Its README lists iOS 17.0–18.7.1 and 26.0.x support (excluding M5/A19 MIE
+  devices), so 18.4.1 on A14 is inside the supported range.
+  - https://github.com/rooootdev/lara
+  - Issue #21 log shows a successful DarkSword exploit on iPhone 14 / 18.4.1
+    (A15): https://github.com/rooootdev/lara/issues/21
+- There is **no confirmed full jailbreak** for A14 on 18.4.1. Dopamine 3.x
+  supports A12/A13 up to 18.7.1, but an A14 is limited to 17.3.1; palera1n is
+  A8–A11 only.
+- **TrollStore** latest official release 2.1.1 (2026-04-01) still supports
+  only 14.0 beta 2–16.6.1, 16.7 RC, and 17.0. Its README says 17.0.1+ will
+  never be supported unless another CoreTrust bug is found. Updating
+  TrollStore cannot help on 18.4.1.
+  - https://github.com/opa334/TrollStore
+  - https://ios.cfw.guide/installing-trollstore/
+- An unverified fork (`Skibidiboi2000/TrollStore-DarkSword`) claims unsigned
+  IPA install support on 17.0–26.x using DarkSword trust-cache patching.
+  There is no independent A14/18.4.1 report and its open issue reports
+  exploit stalls; it is not used here.
+
+## Swap / memory facts
+
+Apple's XNU source is the authoritative reference used for the memory logic:
+https://github.com/apple-oss-distributions/xnu (iOS 18.4-era tag
+`xnu-11417.101.15` used for header/ABI checks).
+
+- `doc/vm/freezer.md`: the iOS freezer is "a limited form of swap on
+  embedded"; it compresses and swaps dirty memory of **suspended** apps to
+  a swap file. It is not a general foreground RAM expansion and already runs
+  automatically.
+- `doc/vm/memorystatus.md` and `bsd/kern/kern_memorystatus.c`: app swap is
+  controlled by the boot/device-tree property `kern.swap_all_apps`
+  (sysctl `kern.memorystatus_swap_all_apps`, read-only at runtime). The docs
+  describe more aggressive freezing on "M1 and later iPads" when enabled.
+- `memorystatus_control()` commands (XNU 11417 `bsd/sys/kern_memorystatus.h`):
+  - command 6 `SET_JETSAM_TASK_LIMIT`: pid + limit MB (0 = default), fatal,
+    sets active and inactive limits;
+  - command 7/8 set/get full memlimit properties;
+  - command 2 `SET_PRIORITY_PROPERTIES`: `memorystatus_priority_properties_t`
+    (`int32 priority; uint64 user_data`);
+  - command 25 `MARK_PROCESS_COALITION_SWAPPABLE`: only succeeds when
+    `memorystatus_swap_all_apps` is enabled; command 26 reads it.
+- `memorystatus_control()` requires root or
+  `com.apple.private.memorystatus`; a sandbox MAC hook also runs.
+  `memctl.c` therefore edits the current process's `struct ucred` in kernel
+  memory to uid/gid 0, probes with GET_MEMLIMIT_PROPERTIES, and if EPERM
+  copies launchd's `ucred.cr_label` (offset 0x78 in XNU 11417; same offset
+  used by Lara's `sbx.m`). All changes are in-memory and reversible.
+- ucred layout (XNU 11417): cr_uid 0x18, cr_ruid 0x1c, cr_svuid 0x20,
+  cr_groups[0] 0x28, cr_rgid 0x68, cr_svgid 0x6c, cr_gmuid 0x70,
+  cr_label 0x78.
+- A third-party DarkForge project independently notes that
+  `memorystatus_control` from non-root processes (e.g. SpringBoard) fails and
+  works from launchd; this matches the root check in XNU.
+
+## What the Memory tab intentionally does not do
+
+- It does not toggle `memorystatus_swap_all_apps` at runtime. That variable
+  controls boot-time thresholds and swap policy; flipping it on a device where
+  the device tree did not enable it is undocumented and can panic/corrupt
+  memory management.
+- It does not claim to add RAM. `logs`/UI wording describes the jetsam
+  limit and priority override, and swap support is shown from the actual
+  kernel probe.
+- It does not change system-wide jetsam property plists or inject code into
+  another app.
+
+## Verified vs unverified
+
+- Verified here: source compatibility with the code in this repo, CI build
+  and IPA packaging.
+- Unverified: running the fork on a real iPhone 12 Pro Max / 18.4.1 is still
+  required to validate the credential patch, the launchd-label fallback,
+  exact `memorystatus_control` return values, and app-swap probe result.

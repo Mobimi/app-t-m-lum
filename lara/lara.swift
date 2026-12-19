@@ -9,7 +9,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum taboptions {
-    case applying, tweaks, files, logs
+    case applying, memory, tweaks, files, logs
 }
 
 let g_isunsupported: Bool = isunsupported()
@@ -51,6 +51,12 @@ struct lara: App {
                         Image(systemName: "wrench.and.screwdriver.fill")
                     }
                     .tag(taboptions.applying)
+
+                MemoryView()
+                    .tabItem {
+                        Image(systemName: "memorychip.fill")
+                    }
+                    .tag(taboptions.memory)
                 
                 // this has gotta fucking go
                 TweaksView(mgr: mgr)
