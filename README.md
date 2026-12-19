@@ -26,15 +26,16 @@ MemoryLab là một app sideload dùng kernel read/write của DarkSword (không
   - đổi jetsam priority (100 / 140 / 150 / 160);
   - đọc limit hiện tại của app;
   - dò `kern.memorystatus_swap_all_apps`; chỉ hiện nút “mark swappable” khi kernel thực sự bật app swap.
-- `memctl.c`: lớp C gọi `memorystatus_control` sau khi tạm thời cấp uid 0 **trong kernel memory** cho tiến trình app.
+- `memctl.m`: mở một RemoteCall stable thread bên trong `launchd` rồi gọi private syscall `memorystatus_control` từ đó. Cách này cần thiết vì sandbox của app chặn operation `system-memorystatus-control` kể cả khi uid app là 0.
 
 ## Sự thật về “swap / RAM ảo” trên A14
 
 Không có nút “thêm 4 GB RAM ảo” trong app này, vì nó sẽ là tính năng giả:
 
 - iOS **không** có swap cho game đang chạy foreground như Android. Không thể biến SSD thành RAM cho một game foreground.
-- iOS có **freezer**: từ lâu đã tự nén và ghi bộ nhớ của app đang bị treo nền ra swap file; cơ chế này do kernel quản lý, không phải thứ một IPA có thể bật/tắt an toàn để tăng RAM cho game.
+- iOS có **freezer / VM compressor** cho app bị treo nền; cơ chế này do kernel quản lý, không phải thứ một IPA có thể bật/tắt an toàn để tăng RAM cho game. Tài liệu XNU gọi freezer là một dạng swap giới hạn, nhưng nó không dùng cho game foreground.
 - iOS 18 có **app swap** (`kern.memorystatus_swap_all_apps`), thường chỉ bật trên iPad M1 trở lên. Trên iPhone A14 giá trị này nhiều khả năng là `0`; tab Memory sẽ probe runtime và báo đúng như vậy. Nếu máy báo `1`, app mới cho phép gọi `MARK_PROCESS_COALITION_SWAPPABLE`.
+- DeviceTree của đúng image iPhone 12 Pro Max / 18.4.1 cho thấy `kern.max_task_pmem = 3072` MB (trần mặc định) và `kern.entitled_max_task_pmem = 4096` MB (trần nếu app có entitlement tăng bộ nhớ); không có `kern.swap_all_apps`. Tab Memory cap slider ở 4096 MB; 4096 MB là trần danh nghĩa, không bảo đảm game sống sót dưới áp lực hệ thống.
 - Thứ tab Memory làm được là cho game **ngưỡng jetsam cao hơn / ưu tiên cao hơn**, giúp giảm trường hợp bị kill vì vượt per-process limit. Nó **không tăng RAM vật lý**; dưới áp lực bộ nhớ toàn hệ thống iOS vẫn có thể kill game, và limit có thể bị RunningBoard ghi đè khi app đổi trạng thái.
 
 ## Không dùng TrollStore để “update”
@@ -56,9 +57,9 @@ App dùng bundle ID `com.mobimi.memorylab` nên không ghi đè bản Lara gốc
 
 1. Mở tab đầu tiên → **Run Exploit** → chờ đến khi có dấu check.
 2. Nếu thiếu offsets → **Fetch Kernelcache**.
-3. Bấm **Initialize System** (hybrid: VFS + sandbox escape) → chờ cả hai bước xong.
+3. Bấm **Initialize System** (hybrid: VFS + sandbox escape) → chờ cả hai bước xong. Bước này khuyến nghị và cần để map tên app; riêng Memory control chỉ cần K/R + offsets.
 4. Sang tab **Memory**.
-5. Bấm **Arm memory control**. App tạm thời sửa uid/gid của chính nó thành 0 trong kernel memory; nếu sandbox vẫn chặn `memorystatus_control`, nó thử dùng MAC label của launchd. Không ghi gì xuống đĩa. Đóng app là thay đổi biến mất.
+5. Bấm **Arm memory control**. App mở một RemoteCall stable thread trong `launchd`, rồi gọi `memorystatus_control` từ đó (launchd chạy root và không bị sandbox như app). Không sửa uid của app, không ghi đĩa. Quá trình này có thể mất vài giây.
 6. Chọn game đang chạy (mở game trước rồi quay lại app).
 7. Kéo **limit** → **Apply memory limit**; hoặc **Reset to system default**.
 8. Chọn **Jetsam priority** → **Apply priority**. Khuyến nghị 140–150; 160 là band Home, rủi ro hơn.
@@ -66,8 +67,8 @@ App dùng bundle ID `com.mobimi.memorylab` nên không ghi đè bản Lara gốc
 
 ### Tab Memory có an toàn không?
 
-- “Arm memory control” làm app hiện tại trở thành uid 0 **trong bộ nhớ** (và có thể mang MAC label của launchd nếu fallback). Đây là quyền rất mạnh, nhưng chỉ tồn tại trong tiến trình này cho đến khi app thoát/respring.
-- Nếu không muốn giữ quyền đó, bấm **Restore credentials**.
+- “Arm memory control” mở một RemoteCall (exception-port hijack) vào `launchd`. Đây là kỹ thuật mạnh và không chính thức; nó có thể không ổn định hoặc làm treo launchd. Nó là in-memory, không persistent.
+- Bấm **Close launchd session** để huỷ RemoteCall; đóng app hay respring cũng dọn session.
 - Đừng dùng limit thấp hơn nhu cầu của game (fatal limit có thể kill ngay khi vượt). Đừng đặt 160 cho app khác nếu không hiểu rõ hậu quả.
 
 ## Build
@@ -85,14 +86,14 @@ chmod +x scripts/build_ipa.sh
 
 Cấu trúc chính:
 
-- `lara/kexploit/memctl.h`, `lara/kexploit/memctl.c` — lớp gọi `memorystatus_control` + arm/restore.
+- `lara/kexploit/memctl.h`, `lara/kexploit/memctl.m` — launchd RemoteCall + lớp gọi `memorystatus_control`.
 - `lara/views/memory/MemoryView.swift` — tab Memory.
 - `.github/workflows/build.yml`, `scripts/build_ipa.sh` — build IPA + artifact/release.
 
 ## Rủi ro
 
 - DarkSword là exploit thật, đã bị dùng trong các chiến dịch tấn công có chủ đích theo Google TAG; code khai thác công khai có thể gây **kernel panic, reboot, mất dữ liệu chưa lưu** hoặc làm máy không ổn định.
-- “Arm memory control” tạm thời cấp uid 0 / bỏ ràng buộc sandbox cho app. Chỉ dùng trên máy của bạn, đã backup, không chứa dữ liệu quan trọng.
+- “Arm memory control” mở RemoteCall vào `launchd` — tiến trình quan trọng nhất của iOS. Nếu RemoteCall lỗi/timeout có thể làm treo hoặc reboot máy. Chỉ dùng trên máy của bạn, đã backup, không chứa dữ liệu quan trọng.
 - Repo này không kèm chứng chỉ ký iOS; bạn tự ký IPA bằng tài khoản của mình.
 - Job CI chỉ chứng minh **build + cấu trúc IPA**; chưa có kiểm thử thực tế trên iPhone 12 Pro Max 18.4.1. Hãy coi tab Memory là bản thử nghiệm.
 

@@ -9,7 +9,7 @@ MemoryLab is a modified fork of **Lara**:
 Changes made in this repository (2026-12-19):
 
 - Rebranded app/display identity to MemoryLab and bundle ID `com.mobimi.memorylab`.
-- Added `lara/kexploit/memctl.{h,c}`: in-memory `memorystatus_control` arming, jetsam limit/priority control, app-swap capability probe.
+- Added `lara/kexploit/memctl.{h,m}`: launchd RemoteCall backend for `memorystatus_control`, jetsam limit/priority control, app-swap capability probe.
 - Added the Memory tab (`lara/views/memory/MemoryView.swift`).
 - Added CI build + release workflow and Vietnamese documentation.
 

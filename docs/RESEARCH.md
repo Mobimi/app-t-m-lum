@@ -49,6 +49,12 @@ https://github.com/apple-oss-distributions/xnu (iOS 18.4-era tag
   controlled by the boot/device-tree property `kern.swap_all_apps`
   (sysctl `kern.memorystatus_swap_all_apps`, read-only at runtime). The docs
   describe more aggressive freezing on "M1 and later iPads" when enabled.
+- The actual iPhone 12 Pro Max 18.4.1 firmware
+  (`iPhone13,4_18.4.1_22E252_Restore.ipsw`, DeviceTree `d54pap`) contains
+  `kern.max_task_pmem = 3072` and `kern.entitled_max_task_pmem = 4096` (MB)
+  and no `kern.swap_all_apps` property. The default Jetsam cap is therefore
+  3072 MB, the nominal entitled cap 4096 MB, and full app swap is disabled.
+  This also means the app's Memory slider should cap at 4096 MB.
 - `memorystatus_control()` commands (XNU 11417 `bsd/sys/kern_memorystatus.h`):
   - command 6 `SET_JETSAM_TASK_LIMIT`: pid + limit MB (0 = default), fatal,
     sets active and inactive limits;
@@ -58,17 +64,30 @@ https://github.com/apple-oss-distributions/xnu (iOS 18.4-era tag
   - command 25 `MARK_PROCESS_COALITION_SWAPPABLE`: only succeeds when
     `memorystatus_swap_all_apps` is enabled; command 26 reads it.
 - `memorystatus_control()` requires root or
-  `com.apple.private.memorystatus`; a sandbox MAC hook also runs.
-  `memctl.c` therefore edits the current process's `struct ucred` in kernel
-  memory to uid/gid 0, probes with GET_MEMLIMIT_PROPERTIES, and if EPERM
-  copies launchd's `ucred.cr_label` (offset 0x78 in XNU 11417; same offset
-  used by Lara's `sbx.m`). All changes are in-memory and reversible.
-- ucred layout (XNU 11417): cr_uid 0x18, cr_ruid 0x1c, cr_svuid 0x20,
-  cr_groups[0] 0x28, cr_rgid 0x68, cr_svgid 0x6c, cr_gmuid 0x70,
-  cr_label 0x78.
-- A third-party DarkForge project independently notes that
-  `memorystatus_control` from non-root processes (e.g. SpringBoard) fails and
-  works from launchd; this matches the root check in XNU.
+  `com.apple.private.memorystatus`, and the MAC hook
+  `proc_check_memorystatus_control` is implemented by the Sandbox with the
+  operation `system-memorystatus-control`. Sandbox hook lists and iOS
+  SpringBoard profile dumps show the default is `(deny
+  system-memorystatus-control)` with only a short allowlist of read/freezing
+  commands. Changing the app's own uid to 0 therefore does **not** make
+  `SET_JETSAM_TASK_LIMIT` allowed: the sandbox check still runs.
+- Copying launchd's `ucred.cr_label` into our ucred would also be unsafe:
+  XNU declares that pointer as `OS_PTRAUTH_SIGNED_PTR_AUTH_NULL`, and that
+  macro uses address diversity 1, so a raw pointer signed for launchd's
+  ucred field is not valid at our ucred field (kernel PAC failure).
+- The working route is a remote call in `launchd`: launchd is root and
+  unsandboxed. Lara's RemoteCall has explicit `launchd` handling
+  (`initRemoteCallForProcess`, `targetSuccessThreadCount = 8`), and the
+  third-party DarkForge project targets PID 1 by default and documents that
+  `memorystatus_control` works from launchd after failing from non-root
+  processes such as SpringBoard.
+- `lara/kexploit/memctl.m` implements that backend: it creates
+  `RemoteCall(process: "launchd")`, resolves `memorystatus_control`/`malloc`,
+  allocates a small buffer in launchd for buffer-taking commands, calls the
+  syscall through the RemoteCall stable thread, and verifies the result.
+  There is no uid patch and no MAC-label copy. RemoteCall returns 0 both on
+  success and timeout for some calls, so results are validated with a
+  sentinel buffer and a follow-up `GET_MEMLIMIT_PROPERTIES`.
 
 ## What the Memory tab intentionally does not do
 
@@ -87,5 +106,6 @@ https://github.com/apple-oss-distributions/xnu (iOS 18.4-era tag
 - Verified here: source compatibility with the code in this repo, CI build
   and IPA packaging.
 - Unverified: running the fork on a real iPhone 12 Pro Max / 18.4.1 is still
-  required to validate the credential patch, the launchd-label fallback,
-  exact `memorystatus_control` return values, and app-swap probe result.
+  required to validate RemoteCall initialization on launchd, exact
+  `memorystatus_control` return values, priority application, and app-swap
+  probe result.

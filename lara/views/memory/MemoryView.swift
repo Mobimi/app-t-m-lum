@@ -76,6 +76,14 @@ struct MemoryView: View {
                         HeaderLabel(text: "Getting Started", icon: "info.circle")
                     }
                 } else {
+                    if !mgr.hasOffsets {
+                        Section {
+                            Text("Kernelcache offsets are missing. Go to the first tab and tap Fetch Kernelcache before arming memory control.")
+                                .foregroundColor(.secondary)
+                        } header: {
+                            HeaderLabel(text: "Kernelcache Needed", icon: "info.circle")
+                        }
+                    }
                     targetSection
                     if armed {
                         limitSection
@@ -139,11 +147,11 @@ struct MemoryView: View {
             Button(action: armControl) {
                 Label(armed ? "Memory control armed" : "Arm memory control", systemImage: "lock.open")
             }
-            .disabled(armed || busy || !mgr.dsready)
+            .disabled(armed || busy || !mgr.dsready || !mgr.hasOffsets)
 
             if armed {
                 Button(role: .destructive, action: disarmControl) {
-                    Label("Restore credentials", systemImage: "lock")
+                    Label("Close launchd session", systemImage: "lock")
                 }
                 .disabled(busy)
             }
@@ -156,7 +164,7 @@ struct MemoryView: View {
         } header: {
             HeaderLabel(text: "Memory Control", icon: "memorychip")
         } footer: {
-            Text("Arms memorystatus_control through the DarkSword kernel primitive. The uid/MAC-label change lives only in memory; closing the app removes it. Nothing here is a jailbreak.")
+            Text("Creates a RemoteCall stable thread inside launchd and uses it to call memorystatus_control as root. No files are changed; closing the session or the app tears the RemoteCall down. This is not a jailbreak.")
         }
     }
 
@@ -230,7 +238,7 @@ struct MemoryView: View {
         } header: {
             HeaderLabel(text: "Memory Limit", icon: "gauge")
         } footer: {
-            Text("Sets the selected process's active and inactive Jetsam limit (fatal). This does not add RAM: iOS can still jetsam the app under system-wide pressure, and the override may be replaced when the app changes state.")
+            Text("Sets the selected process's active and inactive Jetsam limit (fatal). iPhone 12 Pro Max on iOS 18.4.1 has a 3072 MB default and a 4096 MB entitled cap; the slider is capped at 4096 MB. This adds no RAM: iOS can still kill the app under system-wide pressure, and the override may be replaced when the app changes state.")
         }
     }
 
@@ -407,8 +415,9 @@ struct MemoryView: View {
     }
 
     private func armControl() {
-        guard !busy, mgr.dsready else { return }
+        guard !busy, mgr.dsready, mgr.hasOffsets else { return }
         busy = true
+        setStatus("Arming via launchd RemoteCall…", error: false)
 
         DispatchQueue.global(qos: .userInitiated).async {
             let error = memctl_prepare()
@@ -438,8 +447,8 @@ struct MemoryView: View {
         armed = false
         currentLimitText = nil
         currentSwappable = nil
-        setStatus("Credential changes restored.", error: false)
-        mgr.logmsg("(mem) credential changes restored")
+        setStatus("launchd RemoteCall session closed.", error: false)
+        mgr.logmsg("(mem) launchd RemoteCall session closed")
     }
 
     private func loadCurrent(pid: Int32) {
