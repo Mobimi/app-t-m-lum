@@ -457,30 +457,41 @@ struct MemoryView: View {
             currentSwappable = nil
             return
         }
+        guard !busy else { return }
 
-        var active: Int32 = 0
-        var inactive: Int32 = 0
-        var activeAttr: UInt32 = 0
-        var inactiveAttr: UInt32 = 0
-        let error = memctl_get_limit(pid, &active, &inactive, &activeAttr, &inactiveAttr)
+        busy = true
+        let checkSwappable = appSwapFlag == 1
+        DispatchQueue.global(qos: .userInitiated).async {
+            var active: Int32 = 0
+            var inactive: Int32 = 0
+            var activeAttr: UInt32 = 0
+            var inactiveAttr: UInt32 = 0
+            let error = memctl_get_limit(pid, &active, &inactive, &activeAttr, &inactiveAttr)
 
-        if error == 0 {
-            let fatalActive = (activeAttr & 1) != 0
-            let fatalInactive = (inactiveAttr & 1) != 0
-            currentLimitText = "Current: \(active) MB active\(fatalActive ? " (fatal)" : "") / \(inactive) MB inactive\(fatalInactive ? " (fatal)" : "")"
-            if active > 0 {
-                memoryLimit = min(max(Double(active), limitRange.lowerBound), limitRange.upperBound)
+            var swappableResult: Bool? = nil
+            if error == 0 && checkSwappable {
+                var isSwappable: Int32 = 0
+                let swapError = memctl_get_swappable(pid, &isSwappable)
+                if swapError == 0 {
+                    swappableResult = isSwappable != 0
+                }
             }
-        } else {
-            currentLimitText = "Current limit unavailable (errno \(error))"
-        }
 
-        if appSwapFlag == 1 {
-            var isSwappable: Int32 = 0
-            let swapError = memctl_get_swappable(pid, &isSwappable)
-            currentSwappable = swapError == 0 ? (isSwappable != 0) : nil
-        } else {
-            currentSwappable = nil
+            DispatchQueue.main.async {
+                busy = false
+                guard armed, selectedPid == pid else { return }
+                if error == 0 {
+                    let fatalActive = (activeAttr & 1) != 0
+                    let fatalInactive = (inactiveAttr & 1) != 0
+                    currentLimitText = "Current: \(active) MB active\(fatalActive ? " (fatal)" : "") / \(inactive) MB inactive\(fatalInactive ? " (fatal)" : "")"
+                    if active > 0 {
+                        memoryLimit = min(max(Double(active), limitRange.lowerBound), limitRange.upperBound)
+                    }
+                } else {
+                    currentLimitText = "Current limit unavailable (errno \(error))"
+                }
+                currentSwappable = swappableResult
+            }
         }
     }
 
@@ -497,7 +508,9 @@ struct MemoryView: View {
                 if error == 0 {
                     setStatus(message, error: false)
                     mgr.logmsg("(mem) \(message)")
-                    loadCurrent(pid: pid)
+                    if let current = selectedPid {
+                        loadCurrent(pid: current)
+                    }
                 } else {
                     setStatus(errorText("Set limit failed", error), error: true)
                 }
@@ -537,7 +550,9 @@ struct MemoryView: View {
                 if error == 0 {
                     setStatus(message, error: false)
                     mgr.logmsg("(mem) \(message)")
-                    loadCurrent(pid: pid)
+                    if let current = selectedPid {
+                        loadCurrent(pid: current)
+                    }
                 } else {
                     setStatus(errorText("Swap request failed", error), error: true)
                 }
