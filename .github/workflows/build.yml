@@ -47,6 +47,7 @@ jobs:
           plutil -p "$APP/Info.plist" | grep -E 'CFBundleDisplayName|CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion'
           file "$APP/lara"
           ldid -e "$APP/lara" | head -5
+          shasum -a 256 build/MemoryLab.ipa | tee build/MemoryLab.ipa.sha256
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
@@ -54,6 +55,7 @@ jobs:
           name: memorylab-ipa
           path: |
             build/MemoryLab.ipa
+            build/MemoryLab.ipa.sha256
             build/xcodebuild.log
           if-no-files-found: error
 
@@ -85,10 +87,11 @@ jobs:
           set -euo pipefail
           TAG="v0.3.0"
           test -s dist/MemoryLab.ipa
+          test -s dist/MemoryLab.ipa.sha256
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/MemoryLab.ipa --clobber
+            gh release upload "$TAG" dist/MemoryLab.ipa dist/MemoryLab.ipa.sha256 --clobber
           else
-            gh release create "$TAG" dist/MemoryLab.ipa \
+            gh release create "$TAG" dist/MemoryLab.ipa dist/MemoryLab.ipa.sha256 \
               --title "MemoryLab v0.3.0" \
               --notes "MemoryLab fork of Lara for iOS 17.0–18.7.1. Adds a Memory tab for Jetsam limit/priority backed by DarkSword kernel R/W. This is an ad-hoc-signed IPA: re-sign it with your own certificate before installing. CI has built the app but has not tested it on physical hardware."
           fi

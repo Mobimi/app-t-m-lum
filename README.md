@@ -47,6 +47,7 @@ Không có nút “thêm 4 GB RAM ảo” trong app này, vì nó sẽ là tính
 ## Cài đặt
 
 1. Tải `MemoryLab.ipa` từ artifact `memorylab-ipa` của workflow gần nhất, hoặc từ bản Release `v0.3.0`.
+   Release có kèm `MemoryLab.ipa.sha256` để đối chiếu file tải về.
 2. File IPA trong Release là **ad-hoc signed** (ldid), không có chứng chỉ Apple của bạn. Hãy ký lại bằng công cụ sideload bạn dùng (AltStore, SideStore, ESign, iLoader, Sideloadly…) với Apple ID / chứng chỉ của bạn.
 3. Cài lên iPhone 12 Pro Max chạy iOS 18.4.1. **Đừng cập nhật iOS** trước khi dùng: DarkSword được vá trong 18.7.2 / 26.1 (theo Apple), và 18.4.1 không còn được ký để hạ cấp.
 4. Không dùng TrollStore cho máy này — nó không chạy trên 18.4.1.
@@ -68,7 +69,8 @@ App dùng bundle ID `com.mobimi.memorylab` nên không ghi đè bản Lara gốc
 ### Tab Memory có an toàn không?
 
 - “Arm memory control” mở một RemoteCall (exception-port hijack) vào `launchd`. Đây là kỹ thuật mạnh và không chính thức; nó có thể không ổn định hoặc làm treo launchd. Nó là in-memory, không persistent.
-- Bấm **Close launchd session** để huỷ RemoteCall; đóng app hay respring cũng dọn session.
+- Bấm **Close launchd session** để huỷ RemoteCall trước khi đóng app hay respring.
+- **Đừng force-quit MemoryLab từ app switcher khi session còn armed** — hãy bấm Close launchd session trước. Đây là cảnh báo quan trọng nhất khi dùng tab này.
 - Đừng dùng limit thấp hơn nhu cầu của game (fatal limit có thể kill ngay khi vượt). Đừng đặt 160 cho app khác nếu không hiểu rõ hậu quả.
 
 ## Build

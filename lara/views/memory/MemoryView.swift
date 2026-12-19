@@ -164,7 +164,7 @@ struct MemoryView: View {
         } header: {
             HeaderLabel(text: "Memory Control", icon: "memorychip")
         } footer: {
-            Text("Creates a RemoteCall stable thread inside launchd and uses it to call memorystatus_control as root. No files are changed; closing the session or the app tears the RemoteCall down. This is not a jailbreak.")
+            Text("Creates a RemoteCall stable thread inside launchd and uses it to call memorystatus_control as root. No files are changed. Tap Close launchd session before force-quitting MemoryLab; do not leave the session armed in a force-quit. This is not a jailbreak.")
         }
     }
 
