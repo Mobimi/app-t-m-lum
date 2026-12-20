@@ -40,6 +40,7 @@ struct MemoryView: View {
     @State private var appSwapFlag: Int32 = -1
     @State private var availableMemoryMB: UInt32 = 0
     @State private var didInitialRefresh = false
+    @State private var closeAfterCurrentOperation = false
 
     private let priorityOptions: [Int] = [0, 140]
 
@@ -136,11 +137,9 @@ struct MemoryView: View {
             .onChange(of: scenePhase) { phase in
                 if phase == .background {
                     if armed, !busy {
-                        _ = memctl_restore()
-                        armed = false
-                        currentLimitText = nil
-                        currentSwappable = nil
-                        setStatus("launchd session closed because MemoryLab left the foreground.", error: false)
+                        closeSession(message: "launchd session closed because MemoryLab left the foreground.")
+                    } else if armed || busy {
+                        closeAfterCurrentOperation = true
                     }
                 } else if phase == .active, !busy {
                     refreshAll()
@@ -148,10 +147,9 @@ struct MemoryView: View {
             }
             .onDisappear {
                 if armed, !busy {
-                    _ = memctl_restore()
-                    armed = false
-                    currentLimitText = nil
-                    currentSwappable = nil
+                    closeSession()
+                } else if armed || busy {
+                    closeAfterCurrentOperation = true
                 }
             }
         }
@@ -203,6 +201,7 @@ struct MemoryView: View {
                             .tag(Optional(process.pid))
                     }
                 }
+                .pickerStyle(.menu)
 
                 if let process = selectedProcess {
                     Text("PID \(process.pid) · uid \(process.uid)")
@@ -253,6 +252,7 @@ struct MemoryView: View {
                     Text(priorityLabel(value)).tag(value)
                 }
             }
+            .pickerStyle(.menu)
 
             Button(action: { applyLimit(reset: false) }) {
                 Label("Apply boost", systemImage: "bolt.fill")
@@ -334,6 +334,17 @@ struct MemoryView: View {
     private func setStatus(_ text: String, error: Bool) {
         statusText = text
         statusIsError = error
+    }
+
+    private func closeSession(message: String? = nil) {
+        _ = memctl_restore()
+        armed = false
+        currentLimitText = nil
+        currentSwappable = nil
+        closeAfterCurrentOperation = false
+        if let message {
+            setStatus(message, error: false)
+        }
     }
 
     private func errorText(_ prefix: String, _ code: Int32) -> String {
@@ -467,12 +478,15 @@ struct MemoryView: View {
                     updateAvailableMemory()
                     mgr.logmsg("(mem) \(message)")
                     refreshProcesses()
-                    if let pid = selectedPid {
+                    if closeAfterCurrentOperation {
+                        closeSession(message: "launchd session closed because MemoryLab left the foreground.")
+                    } else if let pid = selectedPid {
                         loadCurrent(pid: pid)
                     }
                 } else {
                     setStatus(errorText("Arm failed", error), error: true)
                     mgr.logmsg("(mem) \(errorText("Arm failed", error))")
+                    closeAfterCurrentOperation = false
                 }
             }
         }
@@ -480,11 +494,7 @@ struct MemoryView: View {
 
     private func disarmControl() {
         guard armed, !busy else { return }
-        _ = memctl_restore()
-        armed = false
-        currentLimitText = nil
-        currentSwappable = nil
-        setStatus("launchd RemoteCall session closed.", error: false)
+        closeSession(message: "launchd RemoteCall session closed.")
         mgr.logmsg("(mem) launchd RemoteCall session closed")
     }
 
@@ -516,6 +526,10 @@ struct MemoryView: View {
 
             DispatchQueue.main.async {
                 busy = false
+                if closeAfterCurrentOperation {
+                    closeSession(message: "launchd session closed because MemoryLab left the foreground.")
+                    return
+                }
                 guard armed, selectedPid == pid else { return }
                 if error == 0 {
                     let fatalActive = (activeAttr & 1) != 0
@@ -558,6 +572,7 @@ struct MemoryView: View {
 
             DispatchQueue.main.async {
                 busy = false
+                closeAfterCurrentOperation = false
                 armed = false
                 currentLimitText = nil
                 currentSwappable = nil
@@ -584,6 +599,7 @@ struct MemoryView: View {
             _ = memctl_restore()
             DispatchQueue.main.async {
                 busy = false
+                closeAfterCurrentOperation = false
                 armed = false
                 currentLimitText = nil
                 currentSwappable = nil
