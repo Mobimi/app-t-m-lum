@@ -21,6 +21,7 @@
 #import "ota.h"
 #import "screentime.h"
 #import "memctl.h"
+#import "perfmon.h"
 
 #import <zlib.h>
 

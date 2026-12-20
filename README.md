@@ -20,7 +20,7 @@ MemoryLab là một app sideload dùng kernel read/write của DarkSword (không
 ## Có gì trong bản này
 
 - Source Lara hiện tại (bản 0.2-era, commit `879e3fa`): DarkSword K/R, VFS, sandbox escape, tweaks, file manager, RemoteCall.
-- Tab **Memory** mới (v0.3.1):
+- Tab **Memory** mới (v0.3.1, giữ nguyên trong v0.4.0):
   - liệt kê app đang chạy uid 501 kể cả khi tên process không khớp `CFBundleExecutable`; tên app chỉ là nhãn, có prefix matching; ẩn daemon hệ thống;
   - đặt **active** Jetsam limit, giữ inactive ở mặc định 3072 MB; reset về mặc định;
   - **Auto priority** mặc định 100; option thủ công duy nhất là 140; backend từ chối priority > 140;
@@ -29,6 +29,14 @@ MemoryLab là một app sideload dùng kernel read/write của DarkSword (không
   - launchd session one-shot: Apply xong tự đóng; rời foreground hoặc rời tab Memory cũng đóng;
   - dò `kern.memorystatus_swap_all_apps`; chỉ hiện nút “mark swappable” khi kernel thực sự bật app swap.
 - `memctl.m`: mở một RemoteCall stable thread bên trong `launchd` rồi gọi private syscall `memorystatus_control` từ đó. Cách này cần thiết vì sandbox của app chặn operation `system-memorystatus-control` kể cả khi uid app là 0.
+- Tab **Performance** mới (v0.4.0): dashboard chỉ đọc, không cần exploit — CPU load, RAM available (approx.) / wired / compressed, thermal state, battery, Low Power Mode status, GPU name, Metal working set và allocation.
+
+### Không làm trong v0.4.0
+
+- **CPU priority bằng `setpriority`**: `PRIO_DARWIN_PROCESS` chỉ tắt background policy, không đặt nice; `PRIO_PROCESS` chỉ đổi `p_nice` legacy và không nâng QoS class của thread game. Không ship tính năng giả.
+- **Tắt daemon analytics/logging**: helper plist hiện có không atomic/không backup đầy đủ, và chưa chứng minh tiết kiệm đáng kể. Không thêm toggle rủi ro.
+- **Toggle Low Power Mode**: chỉ có route private `_PMLowPowerMode` qua SpringBoard RemoteCall, chưa kiểm chứng trên 18.4.1; để phase sau, cần máy test.
+- **Trust-cache installer / arbitrary entitlement**: A14 dùng PPL. Trust cache runtime được PPL bảo vệ và cần entitlement `com.apple.private.pmap.load-trust-cache`; DarkSword chỉ có kernel R/W, không PPL bypass. Các repo kiểu `TrollStore-DarkSword` còn ghi entry 20 byte trong khi XNU 18 dùng entry 22 byte + sort, không persistence và không license. Không tích hợp; JIT hiện có của Lara vẫn dùng cho app đã có `get-task-allow`.
 
 ## Sự thật về “swap / RAM ảo” trên A14
 
@@ -49,7 +57,7 @@ Không có nút “thêm 4 GB RAM ảo” trong app này, vì nó sẽ là tính
 
 ## Cài đặt
 
-1. Tải `MemoryLab.ipa` từ artifact `memorylab-ipa` của workflow gần nhất, hoặc từ bản Release `v0.3.1`.
+1. Tải `MemoryLab.ipa` từ artifact `memorylab-ipa` của workflow gần nhất, hoặc từ bản Release `v0.4.0`.
    Release có kèm `MemoryLab.ipa.sha256` để đối chiếu file tải về.
 2. File IPA trong Release là **ad-hoc signed** (ldid), không có chứng chỉ Apple của bạn. Hãy ký lại bằng công cụ sideload bạn dùng (AltStore, SideStore, ESign, iLoader, Sideloadly…) với Apple ID / chứng chỉ của bạn.
 3. Cài lên iPhone 12 Pro Max chạy iOS 18.4.1. **Đừng cập nhật iOS** trước khi dùng: DarkSword được vá trong 18.7.2 / 26.1 (theo Apple), và 18.4.1 không còn được ký để hạ cấp.
@@ -75,10 +83,11 @@ App dùng bundle ID `com.mobimi.memorylab` nên không ghi đè bản Lara gốc
 - v0.3.1 tự đóng session sau Apply và khi MemoryLab rời foreground/tab; bạn vẫn có thể bấm **Close launchd session** thủ công.
 - **Đừng force-quit MemoryLab từ app switcher khi session còn armed** — hãy bấm Close launchd session trước.
 - Đừng dùng limit thấp hơn nhu cầu của game (fatal limit có thể kill ngay khi vượt). 140 là mức priority thủ công cao nhất còn được phép.
+- Tab Performance chỉ đọc số liệu; nó không sửa thermal, không tắt daemon, không bật/tắt Low Power Mode.
 
 ## Build
 
-Push lên `main` sẽ chạy `.github/workflows/build.yml` trên `macos-26`, dùng Xcode mới nhất, build Release cho `arm64e`, ký ad-hoc bằng `ldid`, kiểm tra IPA và upload artifact `memorylab-ipa`. Sau đó job `release` tạo/cập nhật Release `v0.3.1`.
+Push lên `main` sẽ chạy `.github/workflows/build.yml` trên `macos-26`, dùng Xcode mới nhất, build Release cho `arm64e`, ký ad-hoc bằng `ldid`, kiểm tra IPA và upload artifact `memorylab-ipa`. Sau đó job `release` tạo/cập nhật Release `v0.4.0`.
 
 Build local trên macOS:
 
