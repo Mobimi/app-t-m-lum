@@ -24,12 +24,13 @@ struct MemoryProcess: Identifiable, Hashable {
 
 struct MemoryView: View {
     @EnvironmentObject private var mgr: laramgr
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var armed = false
     @State private var processes: [MemoryProcess] = []
     @State private var selectedPid: Int32? = nil
     @State private var memoryLimit: Double = 3072
-    @State private var priority: Int = 100
+    @State private var priority: Int = 0
     @State private var busy = false
     @State private var refreshing = false
     @State private var statusText: String? = nil
@@ -37,9 +38,10 @@ struct MemoryView: View {
     @State private var currentLimitText: String? = nil
     @State private var currentSwappable: Bool? = nil
     @State private var appSwapFlag: Int32 = -1
+    @State private var availableMemoryMB: UInt32 = 0
     @State private var didInitialRefresh = false
 
-    private let priorityOptions: [Int] = [100, 140, 150, 160]
+    private let priorityOptions: [Int] = [0, 140]
 
     private var totalMemoryMB: Double {
         Double(ProcessInfo.processInfo.physicalMemory) / 1_048_576.0
@@ -87,7 +89,6 @@ struct MemoryView: View {
                     targetSection
                     if armed {
                         limitSection
-                        prioritySection
                     }
                     swapSection
                     notesSection
@@ -132,6 +133,27 @@ struct MemoryView: View {
                     loadCurrent(pid: pid)
                 }
             }
+            .onChange(of: scenePhase) { phase in
+                if phase == .background {
+                    if armed, !busy {
+                        _ = memctl_restore()
+                        armed = false
+                        currentLimitText = nil
+                        currentSwappable = nil
+                        setStatus("launchd session closed because MemoryLab left the foreground.", error: false)
+                    }
+                } else if phase == .active, !busy {
+                    refreshAll()
+                }
+            }
+            .onDisappear {
+                if armed, !busy {
+                    _ = memctl_restore()
+                    armed = false
+                    currentLimitText = nil
+                    currentSwappable = nil
+                }
+            }
         }
     }
 
@@ -164,7 +186,7 @@ struct MemoryView: View {
         } header: {
             HeaderLabel(text: "Memory Control", icon: "memorychip")
         } footer: {
-            Text("Creates a RemoteCall stable thread inside launchd and uses it to call memorystatus_control as root. No files are changed. Tap Close launchd session before force-quitting MemoryLab; do not leave the session armed in a force-quit. This is not a jailbreak.")
+            Text("Creates a RemoteCall stable thread inside launchd and uses it to call memorystatus_control as root. No files are changed. The session is one-shot: it closes after an Apply and when MemoryLab leaves the foreground. Tap Close launchd session before force-quitting. This is not a jailbreak.")
         }
     }
 
@@ -204,7 +226,7 @@ struct MemoryView: View {
         } header: {
             HeaderLabel(text: "Running Apps", icon: "app.badge")
         } footer: {
-            Text("Lists processes owned by uid 501. After Initialize System has run, installed app names are shown when they can be matched.")
+            Text("Lists running processes owned by uid 501; known system daemons are hidden. After Initialize System, installed-app names are added as labels. A missing app-name match no longer hides a running app.")
         }
     }
 
@@ -222,12 +244,18 @@ struct MemoryView: View {
                 Text("Memory limit")
             }
 
-            Text("Device RAM \(Int(totalMemoryMB)) MB · allowed slider range 512–\(Int(maxLimitMB)) MB.")
+            Text("Device RAM \(Int(totalMemoryMB)) MB · available approx \(availableMemoryMB) MB · slider 512–\(Int(maxLimitMB)) MB.")
                 .font(.footnote)
                 .foregroundColor(.secondary)
 
+            Picker("Priority", selection: $priority) {
+                ForEach(priorityOptions, id: \.self) { value in
+                    Text(priorityLabel(value)).tag(value)
+                }
+            }
+
             Button(action: { applyLimit(reset: false) }) {
-                Label("Apply memory limit", systemImage: "bolt.fill")
+                Label("Apply boost", systemImage: "bolt.fill")
             }
             .disabled(busy || selectedPid == nil)
 
@@ -238,26 +266,7 @@ struct MemoryView: View {
         } header: {
             HeaderLabel(text: "Memory Limit", icon: "gauge")
         } footer: {
-            Text("Sets the selected process's active and inactive Jetsam limit (fatal). iPhone 12 Pro Max on iOS 18.4.1 has a 3072 MB default and a 4096 MB entitled cap; the slider is capped at 4096 MB. This adds no RAM: iOS can still kill the app under system-wide pressure, and the override may be replaced when the app changes state.")
-        }
-    }
-
-    private var prioritySection: some View {
-        Section {
-            Picker("Jetsam priority", selection: $priority) {
-                ForEach(priorityOptions, id: \.self) { value in
-                    Text(priorityLabel(value)).tag(value)
-                }
-            }
-
-            Button(action: applyPriority) {
-                Label("Apply priority", systemImage: "arrow.up.circle")
-            }
-            .disabled(busy || selectedPid == nil)
-        } header: {
-            HeaderLabel(text: "Jetsam Priority", icon: "arrow.up.to.line")
-        } footer: {
-            Text("Higher bands are killed later under memory pressure. 100 is the normal foreground band; 160 is the Home band. Use 150 unless you accept the extra risk. RunningBoard may overwrite it after a state change.")
+            Text("A boost raises only the active Jetsam limit; inactive stays at the system default (3072 MB) and drops when the app is not active. Auto priority uses the normal foreground band (100); 140 is the highest manual option. Above 3072 MB, MemoryLab requires enough headroom (1536 MB reserve + the increase). The launchd session closes after Apply. This adds no RAM.")
         }
     }
 
@@ -308,11 +317,17 @@ struct MemoryView: View {
 
     private func priorityLabel(_ value: Int) -> String {
         switch value {
-        case 100: return "Normal · 100"
+        case 0: return "Auto · 100 (recommended)"
+        case 100: return "Foreground · 100"
         case 140: return "High · 140"
-        case 150: return "Very high · 150"
-        case 160: return "Home · 160 (risky)"
         default: return "\(value)"
+        }
+    }
+
+    private func updateAvailableMemory() {
+        var available: UInt32 = 0
+        if memctl_available_memory_mb(&available) == 0 {
+            availableMemoryMB = available
         }
     }
 
@@ -339,6 +354,7 @@ struct MemoryView: View {
 
         armed = memctl_is_ready() == 1
         appSwapFlag = memctl_swap_all_apps_enabled()
+        updateAvailableMemory()
         memoryLimit = min(max(memoryLimit, limitRange.lowerBound), limitRange.upperBound)
         refreshProcesses()
         if armed, let pid = selectedPid {
@@ -355,10 +371,15 @@ struct MemoryView: View {
 
         refreshing = true
         var displayMap: [String: String] = [:]
+        var prefixMap: [String: String] = [:]
         if mgr.sbxready, let appList = mgr.getAppList() {
             for (_, info) in appList where !info.executable.isEmpty {
                 let display = info.displayName.isEmpty ? info.bundleName : info.displayName
-                displayMap[info.executable.lowercased()] = display.isEmpty ? info.executable : display
+                let finalDisplay = display.isEmpty ? info.executable : display
+                let executable = info.executable.lowercased()
+                displayMap[executable] = finalDisplay
+                prefixMap[String(executable.prefix(32))] = finalDisplay
+                prefixMap[String(executable.prefix(31))] = finalDisplay
             }
         }
 
@@ -370,14 +391,24 @@ struct MemoryView: View {
         }
         defer { free_proclist(entries) }
 
-        let hasMap = !displayMap.isEmpty
+        let hiddenSystemNames: Set<String> = [
+            "springboard", "backboardd", "launchd", "runningboardd", "assertiond",
+            "lsd", "logd", "watchdogd", "thermalmonitord", "powerd", "configd",
+            "symptomsd", "mediaserverd", "coreaudiod", "audiomxd", "lockdownd",
+            "installd", "amfid", "mobileassetd", "reportcrash", "osanalyticshelper",
+            "diagnosticd", "syslogd", "notifyd", "distnoted", "usereventagent",
+            "tccd", "bluetoothd", "wifid", "commcenter", "securityd", "trustd",
+            "keybagd", "fseventsd", "suggestd", "searchd", "dasd", "duetexpertd",
+            "chronod", "sharingd", "apsd", "identityservicesd", "imagent",
+            "maild", "appstored",
+        ]
         let ownPid = getpid()
         var found: [MemoryProcess] = []
 
         for index in 0..<Int(count) {
             let entry = entries[index]
             let pid = Int32(bitPattern: entry.pid)
-            if pid <= 0 || pid == ownPid { continue }
+            if pid <= 0 || pid == ownPid || entry.uid != 501 { continue }
 
             let name = withUnsafePointer(to: entry.name) { pointer in
                 pointer.withMemoryRebound(to: CChar.self, capacity: 32) {
@@ -386,9 +417,9 @@ struct MemoryView: View {
             }
             if name.isEmpty { continue }
 
-            let display = displayMap[name.lowercased()]
-            if hasMap && display == nil { continue }
-            if !hasMap && entry.uid != 501 { continue }
+            let lowerName = name.lowercased()
+            if hiddenSystemNames.contains(lowerName) { continue }
+            let display = displayMap[lowerName] ?? prefixMap[lowerName]
 
             found.append(
                 MemoryProcess(
@@ -401,7 +432,12 @@ struct MemoryView: View {
         }
 
         found.sort {
-            $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending
+            let lhsMapped = $0.displayName != nil
+            let rhsMapped = $1.displayName != nil
+            if lhsMapped != rhsMapped {
+                return lhsMapped && !rhsMapped
+            }
+            return $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending
         }
         processes = found
         refreshing = false
@@ -428,6 +464,7 @@ struct MemoryView: View {
                 if armed {
                     setStatus(message.isEmpty ? "Memory control armed." : message, error: false)
                     appSwapFlag = memctl_swap_all_apps_enabled()
+                    updateAvailableMemory()
                     mgr.logmsg("(mem) \(message)")
                     refreshProcesses()
                     if let pid = selectedPid {
@@ -498,41 +535,40 @@ struct MemoryView: View {
     private func applyLimit(reset: Bool) {
         guard let pid = selectedPid, armed, !busy else { return }
         let value: Int32 = reset ? 0 : Int32(memoryLimit.rounded())
+        let resolvedPriority: Int32 = reset ? 100 : Int32(priority == 0 ? 100 : priority)
         busy = true
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let error = memctl_set_limit(pid, value)
-            let message = String(cString: memctl_last_message())
-            DispatchQueue.main.async {
-                busy = false
+            var error = memctl_set_limit(pid, value)
+            let limitMessage = String(cString: memctl_last_message())
+            var message = limitMessage
+
+            if error == 0 {
+                error = memctl_set_priority(pid, resolvedPriority)
+                let priorityMessage = String(cString: memctl_last_message())
                 if error == 0 {
-                    setStatus(message, error: false)
-                    mgr.logmsg("(mem) \(message)")
-                    if let current = selectedPid {
-                        loadCurrent(pid: current)
-                    }
+                    message = "\(limitMessage) \(priorityMessage)"
                 } else {
-                    setStatus(errorText("Set limit failed", error), error: true)
+                    message = "Limit applied, but priority failed: \(priorityMessage)"
                 }
             }
-        }
-    }
 
-    private func applyPriority() {
-        guard let pid = selectedPid, armed, !busy else { return }
-        let value = Int32(priority)
-        busy = true
+            // One-shot: never leave launchd hijacked after an apply attempt.
+            _ = memctl_restore()
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            let error = memctl_set_priority(pid, value)
-            let message = String(cString: memctl_last_message())
             DispatchQueue.main.async {
                 busy = false
+                armed = false
+                currentLimitText = nil
+                currentSwappable = nil
+                updateAvailableMemory()
                 if error == 0 {
                     setStatus(message, error: false)
                     mgr.logmsg("(mem) \(message)")
                 } else {
-                    setStatus(errorText("Set priority failed", error), error: true)
+                    let text = message.isEmpty ? "Apply failed (errno \(error))." : "\(message) (errno \(error))"
+                    setStatus(text, error: true)
+                    mgr.logmsg("(mem) \(text)")
                 }
             }
         }
@@ -545,14 +581,15 @@ struct MemoryView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             let error = memctl_mark_swappable(pid)
             let message = String(cString: memctl_last_message())
+            _ = memctl_restore()
             DispatchQueue.main.async {
                 busy = false
+                armed = false
+                currentLimitText = nil
+                currentSwappable = nil
                 if error == 0 {
                     setStatus(message, error: false)
                     mgr.logmsg("(mem) \(message)")
-                    if let current = selectedPid {
-                        loadCurrent(pid: current)
-                    }
                 } else {
                     setStatus(errorText("Swap request failed", error), error: true)
                 }
